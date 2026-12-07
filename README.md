@@ -1,5 +1,7 @@
 # Google Cloud GPU Recommender & Sizing Agent (`gpu-sizing-agent`)
 
+**Version: v1.5.0** (see [Changelog](#changelog))
+
 An interactive **AI Infrastructure Sizing, Silicon Recommender & Unit Economics Calculator** for Google Cloud GPU platforms (**NVIDIA B200 `a4-highgpu-8g`**, **NVIDIA H200 `a3-ultragpu-8g`**, **NVIDIA H100 `a3-megagpu-8g`**, **NVIDIA RTX PRO 6000 Blackwell `g4-standard`**, **NVIDIA L4 `g2-standard`**) with device-for-device parity against **Cloud TPU7x (Ironwood)** and **Cloud TPU v6e (Trillium)** across both **LLM** (`$/1M tokens`) and **Computer Vision / Geo-Perception** (`$/1M images`) workloads.
 
 - **Live Demo (Cloud Run)**: [https://gpu-sizing-agent-1098179634941.us-central1.run.app/](https://gpu-sizing-agent-1098179634941.us-central1.run.app/)
@@ -24,12 +26,15 @@ An interactive **AI Infrastructure Sizing, Silicon Recommender & Unit Economics 
 - **Multi-Factor Scoring Engine**: Dynamically evaluates and ranks Google Cloud GPU families (`B200`, `H200`, `H100`, `G4 96GB`, `L4 24GB`) alongside **Cloud TPU7x** and **Cloud TPU v6e** parity options across:
   1. **Optimization Priority**: `Lowest Cost`, `Strict Low Latency (TTFT/TPOT)`, `Maximum Compute Throughput & HBM`, or `Immediate Regional Capacity`.
   2. **Model Parameter Scale**: `< 14B`, `14B to 32B`, `32B to 120B`, `200B+ Frontier & MoE`, plus a **Long-Context (`>= 128K tokens`) Tiebreaker**.
+     - **Specific open-weight model (v1.5.0)**: optionally pick `DeepSeek-V4.1-Flash`, `GLM-5.3`, `GLM-5.3-Flash`, `Hy4 flash` or `Kimi K3.1 Pro`. The recommender then uses that model's memory fit (FP8 and 4-bit weights vs. memory per 8-GPU node) to rank GPUs, shows how many nodes a replica needs on each node type and whether tensor parallelism has to cross nodes, and lists the evidence behind the ranking.
   3. **Workload Nature**: `Real-Time Serving`, `Overnight Batch & Extraction`, `Fine-Tuning (SFT/RLHF)`, `Foundation Pre-Training`, or **`Computer Vision, Geo-Perception & Batch Media`**.
   4. **Technical Deep-Dive**: Serving runtime (`vLLM / llm-d`, `TensorRT-LLM / Dynamo`, `SGLang`) and target regional scope.
 
 ### 3. Engineering Cockpit (`3. Engineering Cockpit`)
 - **Domain A — LLM Inference Serving Sizing (Empirical + Roofline Physics)**:
   - **Empirical Benchmark Mode** (`tok/s/GPU` + utilization headroom) & **Roofline Physics (`llm-d`) Mode** (disaggregated Prefill & Decode pools + KV Cache HBM bar).
+  - **Open-weight frontier MoE presets (v1.5.0)**: `DeepSeek-V4.1-Flash`, `GLM-5.3`, `GLM-5.3-Flash`, `Hy4 flash`, `Kimi K3.1 Pro`. None of them has a measured throughput, so these presets are **roofline only**: Empirical mode is disabled and labelled "not measured".
+  - **Memory Fit by 8-GPU Node Type (v1.5.0)**: for the current parameter count, at FP8 and at 4-bit, on `g4-standard-384`, `a3-megagpu-8g`, `a3-ultragpu-8g` and `a4-highgpu-8g`: fits one GPU? fits one node? GPUs needed, nodes per replica, cross-node tensor parallelism. A `4-bit (0.5 byte/param)` precision option was added next to FP8 and BF16.
 - **Domain B — Model Training Sizing (`6 * N * D` Physics & ZeRO-3 Sharding)**:
   - Computes total training FLOPs, cluster duration, GPU-days, ZeRO-3 / FSDP HBM footprint, and **GKE NodePool Terraform**.
 - **Domain C — Vision / CV & Legacy Cloud Fleet Migration Sizing (`Img/s` + Legacy GPU Mapper)**:
@@ -39,6 +44,60 @@ An interactive **AI Infrastructure Sizing, Silicon Recommender & Unit Economics 
     - **Light CNN Classifiers (`ConvNeXt-Tiny` & `EfficientNet-B0 224px`, `BF16`, `62–63/64` top-1)**: Single-GPU **`G4` (`g4-standard-48`) leads at `4,854–5,520 img/s`**, ahead of **`H100` (`2,371–3,782`)**, **`TPU v6e` (`1,829–2,285`)**, and **`A100 80GB` (`1,203–1,911`)**, with ~2/3 of step time governed by Host↔Device PCIe transfer & CPU image decode.
     - **Custom-CUDA Detectors & Host Physical-Core Parity**: Isolates `MMDetection / MMCV` detectors onto single-GPU `g4-standard-48` (`96 GB`, `48 vCPU = 24 physical Turin cores`, whereas `a2-ultragpu-1g` has only `12 vCPU = 6 physical cores`), while standard PyTorch ViT pods target `ct6e-standard-1t` single-chip slices. Model code is unchanged on `G4`, but the runtime image must be rebuilt: prebuilt `CUDA 12.9` `torchvision` ops fail on `G4` (`no kernel image is available for execution on the device`); `CUDA 12.8 / 13.0` wheels or a source build work, and `MMCV` builds from source. Detectors do **not** run on `TPU v6e` today (`nms`, `roi_align`, `deform_conv2d` are not implemented in TorchTPU).
   - **Cloud-to-Cloud Legacy GPU Migration Mapper**: Maps source AWS / Azure fleets (`A10/A10G`, `L40S`, `T4`, `A100`, `H100`) to die-aligned GCP GPU & TPU replacements (including `a3-highgpu-1g/2g/4g/8g` + DWS for retraining), exporting ready-to-paste **CCA Capacity Briefs** and **GKE Hybrid NodePool Terraform**.
+
+---
+
+## Open-Weight Frontier LLM Presets (v1.5.0)
+
+All specifications below were read from the primary sources on 2026-12-07. The same sources are recorded next to each number in `OPEN_WEIGHT_MODELS` in `app.js` and linked from the UI.
+
+| Model (Hugging Face repo) | Total parameters | Active per token | Max context | Released weight format | License | Sources |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **DeepSeek-V4.1-Flash** (`deepseek-ai/DeepSeek-V4.1-Flash`) | 552B backbone + 196B Engram memory (card). 763.2B tensor elements in the checkpoint (HF metadata); **763B used for memory fit** | 8B prefill / 16B decode (card); 16B used | 1M (card); 1,048,576 (`config.json`) | FP8 with FP4 experts (`config.json`) | MIT | [card](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash), [config](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/config.json), [HF API](https://huggingface.co/api/models/deepseek-ai/DeepSeek-V4.1-Flash) |
+| **GLM-5.3** (`zai-org/GLM-5.3`) | **753.3B** (HF metadata). Not stated on the Z.ai card; AWS Bedrock card: 753B (744B excluding the multi-token-prediction layer) | **~40B — unverified against a vendor source** (AWS Bedrock card; vLLM recipe lists 743B / 39B) | 1M, 128K max output (Z.ai docs); 1,048,576 (`config.json`) | FP8 e4m3 (`config.json`) | custom `glm-5.3` | [card](https://huggingface.co/zai-org/GLM-5.3), [HF API](https://huggingface.co/api/models/zai-org/GLM-5.3), [Z.ai docs](https://docs.z.ai/guides/llm/glm-5.3), [AWS Bedrock card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-3.html) |
+| **GLM-5.3-Flash** (`zai-org/GLM-5.3-Flash`) | **320B** (card); 321.3B (HF metadata) | **18B** (card) | 1M (Z.ai docs); 1,048,576 (`config.json`) | FP8 e4m3 (`config.json`) | MIT | [card](https://huggingface.co/zai-org/GLM-5.3-Flash), [config](https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json), [Z.ai docs](https://docs.z.ai/guides/llm/glm-5.3-flash) |
+| **Hy4 flash** (`tencent/Hy4-flash`) | **220B** including 64B Engram (n-gram embedding) parameters (card); 220.3B (HF metadata) | **12B** (card; table: text 11.3B + vision 0.43B) | 1M = 1,048,576 (card) | BF16; FP8 variant `tencent/Hy4-flash-FP8` (card) | Tencent Hy License (custom) | [card](https://huggingface.co/tencent/Hy4-flash), [HF API](https://huggingface.co/api/models/tencent/Hy4-flash) |
+| **Kimi K3.1 Pro** (`moonshotai/Kimi-K3.1-Pro`) | **2.8T** (card); 2,780.1B (HF metadata); **2,780B used for memory fit** | **104B** (card) | 1,048,576 (card) | MXFP4 weights / MXFP8 activations, quantization-aware trained (card) | Kimi K3.1 Pro License (custom) | [card](https://huggingface.co/moonshotai/Kimi-K3.1-Pro), [license](https://huggingface.co/moonshotai/Kimi-K3.1-Pro/blob/main/LICENSE), [HF API](https://huggingface.co/api/models/moonshotai/Kimi-K3.1-Pro) |
+
+Notes:
+
+- **Unverified**: the GLM-5.3 active-parameter count. The Z.ai model card and docs do not state it. The UI flags it as "Unverified".
+- **Kimi**: Kimi K3.1 Pro (Hugging Face repo created 2026-11-02) is the newest Moonshot model whose weights are published; its card calls it "open-weight" and the repository is not gated. Its 4-bit (MXFP4) format is native, so 4-bit is the primary precision for this model and the FP8 row is hypothetical.
+- **No measured throughput**: none of these models has a tok/s measurement on any Google Cloud GPU. The presets use the roofline method only. The roofline is an upper bound that leaves out tensor-parallel communication loss.
+- **Example workload**: the presets reuse the workload inputs of the existing `Qwen3.5-397B-A17B` preset (7.2M tok/min, 8,192-token prompts, 1,024-token outputs). These are inputs, not model data. The 1M-token figure is each model's maximum context.
+
+### Memory fit rule and results
+
+Weights: FP8 = 1 byte per parameter, 4-bit = 0.5 byte per parameter. KV-cache headroom: 15% of GPU memory is kept free (KV cache, activations, runtime) plus 10 GB — the same rule the sizing engine already used to pick the tensor-parallel degree.
+
+`GPUs needed = ceil((weights + 10 GB) / (0.85 × GB per GPU))`, `nodes per replica = ceil(GPUs needed / 8)`. More than one node per replica means tensor parallelism across nodes.
+
+GPUs needed (nodes per replica) per 8-GPU node type:
+
+| Model | Precision | Weights | G4 `g4-standard-384` (768 GB) | H100 `a3-megagpu-8g` (640 GB) | H200 `a3-ultragpu-8g` (1,128 GB) | B200 `a4-highgpu-8g` (1,440 GB) |
+| :--- | :--- | ---: | :---: | :---: | :---: | :---: |
+| DeepSeek-V4.1-Flash | FP8 | 763 GB | 10 (2 nodes) | 12 (2 nodes) | 7 (1 node) | 6 (1 node) |
+| | 4-bit | 382 GB | 5 (1) | 6 (1) | 4 (1) | 3 (1) |
+| GLM-5.3 | FP8 | 753 GB | 10 (2 nodes) | 12 (2 nodes) | 7 (1 node) | 5 (1 node) |
+| | 4-bit | 377 GB | 5 (1) | 6 (1) | 4 (1) | 3 (1) |
+| GLM-5.3-Flash | FP8 | 320 GB | 5 (1) | 5 (1) | 3 (1) | 3 (1) |
+| | 4-bit | 160 GB | 3 (1) | 3 (1) | 2 (1) | 2 (1) |
+| Hy4 flash | FP8 | 220 GB | 3 (1) | 4 (1) | 2 (1) | 2 (1) |
+| | 4-bit | 110 GB | 2 (1) | 2 (1) | 2 (1) | 1 (1, single GPU) |
+| Kimi K3.1 Pro | 4-bit (native) | 1,390 GB | 18 (3 nodes) | 21 (3 nodes) | 12 (2 nodes) | 10 (2 nodes) |
+| | FP8 (hypothetical) | 2,780 GB | 35 (5 nodes) | 42 (6 nodes) | 24 (3 nodes) | 19 (3 nodes) |
+
+Recommendation (Guided Silicon Picker with the model selected, real-time serving, global region):
+
+| Model | Lowest Cost | Strict Low Latency | Max Throughput | Immediate Capacity |
+| :--- | :--- | :--- | :--- | :--- |
+| DeepSeek-V4.1-Flash | `a3-ultragpu-8g`, 1 node per replica | `a4-highgpu-8g`, 1 node | `a4-highgpu-8g`, 1 node | `a3-ultragpu-8g`, 1 node |
+| GLM-5.3 | `a3-ultragpu-8g`, 1 node | `a4-highgpu-8g`, 1 node | `a4-highgpu-8g`, 1 node | `a3-ultragpu-8g`, 1 node |
+| GLM-5.3-Flash | `a3-ultragpu-8g`, 1 node | `a4-highgpu-8g`, 1 node | `a4-highgpu-8g`, 1 node | `a3-ultragpu-8g`, 1 node |
+| Hy4 flash | `a3-ultragpu-8g`, 1 node | `a4-highgpu-8g`, 1 node | `a4-highgpu-8g`, 1 node | `a3-ultragpu-8g`, 1 node |
+| Kimi K3.1 Pro | `a3-ultragpu-8g`, 2 nodes | `a4-highgpu-8g`, 2 nodes | `a4-highgpu-8g`, 2 nodes | `a3-ultragpu-8g`, 2 nodes |
+
+How the model-aware ranking works: the scores of the existing `200B+` tier are kept, every extra node a replica needs costs 18 points, and the generic reason texts are replaced by memory-fit sentences computed for the model.
 
 ---
 
@@ -104,12 +163,30 @@ python3 server.py
 ```
 
 ### Deploy to Google Cloud Run
+
 ```bash
 gcloud run deploy gpu-sizing-agent \
   --source=. \
   --region=us-central1 \
   --allow-unauthenticated
 ```
+
+---
+
+## Changelog
+
+### v1.5.0 (2026-12-07)
+
+- Added five open-weight frontier MoE serving presets and buttons: DeepSeek-V4.1-Flash, GLM-5.3, GLM-5.3-Flash, Hy4 flash, Kimi K3.1 Pro. Specifications and source URLs are in `OPEN_WEIGHT_MODELS`. Roofline sizing only; Empirical mode is disabled ("not measured").
+- Added memory-fit math (`computeMemoryFit`) and a "Memory Fit by 8-GPU Node Type" panel in the Engineering Cockpit.
+- Guided Silicon Picker: optional specific-model selector. Ranking uses the model's memory fit; the result shows nodes per replica and cross-node tensor parallelism.
+- For these presets a replica that does not fit one 8-GPU node now spans whole nodes (`memAware`) instead of being capped at `TP=8`. Existing presets are unchanged.
+- Added a `4-bit (0.5 byte/param)` precision option; total-parameter slider range raised to 3,000B.
+- No pricing changes.
+
+### v1.4.2
+
+- Recalibrated detector and L4 anchors from measurements; corrected G4 and TPU v6e claims.
 
 ---
 

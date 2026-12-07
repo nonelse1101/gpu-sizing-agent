@@ -53,7 +53,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=1.4.2" />
+  <link rel="stylesheet" href="styles.css?v=1.5.0" />
 </head>
 <body class="min-h-screen flex flex-col selection:bg-blue-500 selection:text-white">
   <!-- Google Cloud 4-Color Accent Strip -->
@@ -515,6 +515,15 @@
               </button>
             </div>
 
+            <!-- Specific open-weight model (memory-fit aware, v1.5.0). Options are added in app.js. -->
+            <div class="mb-3 space-y-1">
+              <label for="recSelectModel" class="block text-xs font-bold text-[#3c4043]">Or pick a specific open-weight model (adds memory-fit math)</label>
+              <select id="recSelectModel" class="w-full bg-white border border-[#dadce0] rounded-lg px-2.5 py-1.5 text-xs font-semibold text-[#202124]">
+                <option value="">No specific model (use the scale tier above)</option>
+              </select>
+              <div id="recModelHint" class="text-[11px] text-[#5f6368]"></div>
+            </div>
+
             <!-- Long-Context Tiebreaker -->
             <div class="pt-2.5 border-t border-[#dadce0]">
               <button type="button" id="recBtnCtxTiebreaker" aria-pressed="false" class="w-full p-2.5 rounded-lg border border-[#dadce0] bg-[#f8f9fa] hover:bg-[#e8eaed] text-left transition flex items-center justify-between text-sm text-[#3c4043]">
@@ -655,6 +664,9 @@
                 <!-- Populated safely in app.js -->
               </div>
             </div>
+
+            <!-- Model-specific memory fit and evidence (v1.5.0). Filled in app.js when a model is selected. -->
+            <div id="recModelFitBox" class="hidden mb-4 p-3.5 rounded-lg bg-[#f8f9fa] border border-[#dadce0] space-y-3"></div>
 
             <!-- Collapsible Silicon Architecture Specs -->
             <details class="mb-4 bg-[#f8f9fa] border border-[#dadce0] rounded-lg text-sm overflow-hidden group" open>
@@ -799,6 +811,22 @@
             <button type="button" data-preset="gemma27b_g4" class="preset-btn px-3 py-1 rounded-md text-xs font-medium border border-[#dadce0] bg-white text-[#3c4043] hover:border-[#1a73e8] transition">
               Gemma-3 27B / 70B on G4 (96GB GDDR7)
             </button>
+            <!-- v1.5.0 open-weight frontier MoE models: no measured tok/s, roofline sizing only -->
+            <button type="button" data-preset="deepseek_v41_flash" class="preset-btn px-3 py-1 rounded-md text-xs font-medium border border-[#dadce0] bg-white text-[#3c4043] hover:border-[#1a73e8] transition">
+              DeepSeek-V4.1-Flash (763B MoE &bull; roofline only)
+            </button>
+            <button type="button" data-preset="glm_53" class="preset-btn px-3 py-1 rounded-md text-xs font-medium border border-[#dadce0] bg-white text-[#3c4043] hover:border-[#1a73e8] transition">
+              GLM-5.3 (753B MoE &bull; roofline only)
+            </button>
+            <button type="button" data-preset="glm_53_flash" class="preset-btn px-3 py-1 rounded-md text-xs font-medium border border-[#dadce0] bg-white text-[#3c4043] hover:border-[#1a73e8] transition">
+              GLM-5.3-Flash (320B MoE &bull; roofline only)
+            </button>
+            <button type="button" data-preset="hy4_flash" class="preset-btn px-3 py-1 rounded-md text-xs font-medium border border-[#dadce0] bg-white text-[#3c4043] hover:border-[#1a73e8] transition">
+              Hy4 flash (220B MoE &bull; roofline only)
+            </button>
+            <button type="button" data-preset="kimi_k31_pro" class="preset-btn px-3 py-1 rounded-md text-xs font-medium border border-[#dadce0] bg-white text-[#3c4043] hover:border-[#1a73e8] transition">
+              Kimi K3.1 Pro (2.8T MoE &bull; roofline only)
+            </button>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 hidden" id="cvPresetButtons">
             <button type="button" data-cv-preset="cv_hybrid_geo" class="cv-preset-btn px-3 py-1 rounded-md text-xs font-bold border border-[#1a73e8] bg-[#e8f0fe] text-[#202124] transition">
@@ -882,7 +910,7 @@
                   <label for="infSliderTotalParams" class="text-[13px] font-semibold text-[#3c4043]">Total Parameters (P_total)</label>
                   <span class="text-sm font-mono font-bold text-[#1a73e8]" id="infTotalParamsDisplay">70 Billion</span>
                 </div>
-                <input type="range" id="infSliderTotalParams" min="7" max="700" step="1" value="70" class="w-full" />
+                <input type="range" id="infSliderTotalParams" min="7" max="3000" step="1" value="70" class="w-full" />
               </div>
 
               <div>
@@ -897,7 +925,7 @@
               <!-- Serving Quantization / Precision -->
               <div>
                 <label class="block text-sm font-semibold text-[#3c4043] mb-1.5">Serving Quantization / Precision</label>
-                <div class="grid grid-cols-2 gap-2 bg-[#f8f9fa] p-1.5 rounded-lg border border-[#dadce0]">
+                <div class="grid grid-cols-3 gap-2 bg-[#f8f9fa] p-1.5 rounded-lg border border-[#dadce0]">
                   <button type="button" id="btnInfPrecFp8" class="py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-[#e8f0fe] text-[#202124] border border-[#1a73e8] shadow-xs">
                     <span>FP8 (8-bit Quantized)</span>
                     <span class="text-xs opacity-80 font-mono">1 byte/param (2x TensorCore)</span>
@@ -905,6 +933,10 @@
                   <button type="button" id="btnInfPrecBf16" class="py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-white text-[#5f6368] border border-[#dadce0] hover:text-[#202124] hover:border-[#1a73e8]">
                     <span>BF16 (16-bit Native)</span>
                     <span class="text-xs opacity-80 font-mono">2 bytes/param</span>
+                  </button>
+                  <button type="button" id="btnInfPrec4bit" class="py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-white text-[#5f6368] border border-[#dadce0] hover:text-[#202124] hover:border-[#1a73e8]">
+                    <span>4-bit (FP4 / INT4)</span>
+                    <span class="text-xs opacity-80 font-mono">0.5 byte/param</span>
                   </button>
                 </div>
               </div>
@@ -1209,6 +1241,36 @@
                 </tbody>
               </table>
             </div>
+          </div>
+
+          <!-- MEMORY FIT BY NODE TYPE (v1.5.0). Model facts and internal evidence appear for the open-weight model presets. -->
+          <div id="infMemFitCard" class="bg-white border border-[#dadce0] rounded-lg p-5 shadow-xs space-y-3.5">
+            <div class="flex items-center justify-between pb-3 border-b border-[#dadce0] flex-wrap gap-2">
+              <h3 class="text-sm font-bold text-[#202124] uppercase tracking-wider">Memory Fit by 8-GPU Node Type (FP8 and 4-bit)</h3>
+              <span class="text-xs font-mono text-[#5f6368]" id="infMemFitSubtitle"></span>
+            </div>
+            <div id="infModelSpecBox" class="hidden space-y-2.5"></div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-[13px] text-left font-mono">
+                <thead class="text-xs text-[#5f6368] uppercase bg-[#f8f9fa] border-b border-[#dadce0]">
+                  <tr>
+                    <th class="py-2.5 px-3 font-sans">Node type (8 GPUs)</th>
+                    <th class="py-2.5 px-2 text-right">Precision</th>
+                    <th class="py-2.5 px-2 text-right">Weights</th>
+                    <th class="py-2.5 px-2 text-right">Fits 1 GPU</th>
+                    <th class="py-2.5 px-2 text-right">Fits 1 node</th>
+                    <th class="py-2.5 px-2 text-right">GPUs needed</th>
+                    <th class="py-2.5 px-2 text-right">Nodes / replica</th>
+                    <th class="py-2.5 px-3 text-right">Cross-node TP</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-[#dadce0] text-[#202124]" id="infMemFitTableBody">
+                  <!-- Populated safely in app.js -->
+                </tbody>
+              </table>
+            </div>
+            <p id="infMemFitRule" class="text-xs text-[#5f6368]"></p>
+            <div id="infInternalEvidenceBox" class="hidden p-3.5 rounded-lg bg-[#f8f9fa] border border-[#dadce0] space-y-3"></div>
           </div>
         </div>
       </div>
@@ -1804,6 +1866,6 @@
     </div>
   </footer>
 
-  <script src="app.js?v=1.4.2"></script>
+  <script src="app.js?v=1.5.0"></script>
 </body>
 </html>

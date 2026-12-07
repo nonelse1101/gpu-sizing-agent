@@ -333,6 +333,207 @@
     }
   };
 
+  // =============================================================================================
+  // v1.5.0 — Open-weight frontier MoE models (public facts only; every number has a source URL).
+  // All specs were read from the primary sources below on 2026-12-07.
+  //
+  //  memParamsB           Parameter count used for memory-fit math = everything that must be loaded.
+  //  activeParamsB        Active parameters per decoded token (drives the roofline decode estimate).
+  //  maxContextTokens     Maximum context window of the model (NOT the example prompt length of the preset).
+  //  servingBytesPerParam Precision the recommender treats as primary: 1 = FP8, 0.5 = 4-bit.
+  //  unverified[]         Anything that could not be confirmed from a vendor primary source. Shown in the UI.
+  //
+  // No throughput (tok/s) has been measured for any of these models on any GPU. Their presets carry
+  // empiricalTps: null ("not measured") and are locked to roofline sizing. Do not add a number here
+  // unless it comes from a real benchmark run.
+  // =============================================================================================
+  var OPEN_WEIGHT_MODELS = {
+    deepseek_v41_flash: {
+      key: 'deepseek_v41_flash',
+      name: 'DeepSeek-V4.1-Flash',
+      hfRepo: 'deepseek-ai/DeepSeek-V4.1-Flash',
+      archText: 'MoE, 40-layer Causal Encoder-Decoder (20 encoder + 20 decoder layers); 384 routed + 1 shared expert per MoE layer, 6 routed experts active per token; Engram lookup memory',
+      // Model card: "552B backbone parameters"; "Engram conditional memory (196B parameters, sparsely accessed via token-based lookup)".
+      // HF API safetensors metadata: 763,205,315,794 tensor elements in the released checkpoint (backbone + Engram + drafter + scales).
+      memParamsB: 763,
+      totalText: '552B backbone + 196B Engram memory (model card). The released checkpoint holds 763.2B tensor elements (Hugging Face safetensors metadata); 763B is used for memory fit.',
+      // Model card: "activate only 8B parameters per token during prefill and 16B during decode".
+      activeParamsB: 16,
+      activeText: '8B per token in prefill / 16B per token in decode (model card). The decode value (16B) is used for the roofline.',
+      // Model card: "contexts of up to one million tokens"; config.json max_position_embeddings = 1048576.
+      maxContextTokens: 1048576,
+      contextText: '1M tokens (model card); max_position_embeddings 1,048,576 (config.json)',
+      // config.json quantization_config: quant_method fp8, expert_dtype fp4.
+      releasedFormat: 'FP8 with FP4 expert weights (config.json). The FP8 row below is therefore conservative for this model.',
+      servingBytesPerParam: 1,
+      license: 'MIT',
+      sources: [
+        { label: 'Hugging Face model card', url: 'https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash' },
+        { label: 'config.json', url: 'https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/config.json' },
+        { label: 'HF API (safetensors parameter count)', url: 'https://huggingface.co/api/models/deepseek-ai/DeepSeek-V4.1-Flash' }
+      ],
+      unverified: []
+    },
+    glm_53: {
+      key: 'glm_53',
+      name: 'GLM-5.3',
+      hfRepo: 'zai-org/GLM-5.3',
+      archText: 'MoE, 78 layers; 256 routed + 1 shared expert, 8 routed experts active per token (config.json); text-only',
+      // HF API safetensors metadata: 753,329,940,480 parameters. The Z.ai model card and docs do not state a parameter count.
+      // AWS Bedrock model card: "753B total parameters (744B excluding the multi-token-prediction layer) and approximately 40B active per token".
+      memParamsB: 753,
+      totalText: '753.3B parameters in the released checkpoint (Hugging Face safetensors metadata). The Z.ai model card does not state a total; the AWS Bedrock model card says 753B (744B excluding the multi-token-prediction layer).',
+      activeParamsB: 40,
+      activeText: 'About 40B per token (AWS Bedrock model card). Not stated on the Z.ai model card or docs.',
+      // Z.ai docs: "a 1M-token context window and a maximum output length of 128K tokens"; config.json max_position_embeddings = 1048576.
+      maxContextTokens: 1048576,
+      contextText: '1M tokens, 128K max output (Z.ai docs); max_position_embeddings 1,048,576 (config.json)',
+      // config.json quantization_config: quant_method fp8, fmt e4m3.
+      releasedFormat: 'FP8 (e4m3) checkpoint (config.json)',
+      servingBytesPerParam: 1,
+      license: 'Custom "glm-5.3" license (see repository)',
+      sources: [
+        { label: 'Hugging Face model card', url: 'https://huggingface.co/zai-org/GLM-5.3' },
+        { label: 'HF API (safetensors parameter count)', url: 'https://huggingface.co/api/models/zai-org/GLM-5.3' },
+        { label: 'Z.ai docs (context window)', url: 'https://docs.z.ai/guides/llm/glm-5.3' },
+        { label: 'AWS Bedrock model card (total / active parameters, third party)', url: 'https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-zai-glm-5-3.html' }
+      ],
+      unverified: [
+        'Active parameters (about 40B per token) are unverified against a vendor source: the Z.ai model card and docs do not state them. The value is from the AWS Bedrock model card; the vLLM recipe page lists 743B / 39B.'
+      ]
+    },
+    glm_53_flash: {
+      key: 'glm_53_flash',
+      name: 'GLM-5.3-Flash',
+      hfRepo: 'zai-org/GLM-5.3-Flash',
+      archText: 'MoE, 45 layers, hybrid linear (KDA) + sparse attention; 288 routed + 1 shared expert, 8 routed experts active per token (config.json); text + image',
+      // Model card: "With 320B total parameters and just 18B active parameters". HF API safetensors metadata: 321,323,031,390.
+      memParamsB: 320,
+      totalText: '320B total (model card); 321.3B tensor elements in the released checkpoint (Hugging Face safetensors metadata)',
+      activeParamsB: 18,
+      activeText: '18B per token (model card)',
+      // Z.ai docs: "support for a 1M-token context window"; config.json text_config.max_position_embeddings = 1048576.
+      maxContextTokens: 1048576,
+      contextText: '1M tokens (Z.ai docs); max_position_embeddings 1,048,576 (config.json)',
+      releasedFormat: 'FP8 (e4m3) checkpoint (config.json)',
+      servingBytesPerParam: 1,
+      license: 'MIT',
+      sources: [
+        { label: 'Hugging Face model card', url: 'https://huggingface.co/zai-org/GLM-5.3-Flash' },
+        { label: 'config.json', url: 'https://huggingface.co/zai-org/GLM-5.3-Flash/blob/main/config.json' },
+        { label: 'Z.ai docs (context window)', url: 'https://docs.z.ai/guides/llm/glm-5.3-flash' }
+      ],
+      unverified: []
+    },
+    hy4_flash: {
+      key: 'hy4_flash',
+      name: 'Hy4 flash (Tencent Hunyuan)',
+      hfRepo: 'tencent/Hy4-flash',
+      archText: 'MoE, 42 layers (1 dense + 41 MoE), hybrid sparse + sliding-window attention; 512 routed + 1 shared expert, 16 routed experts active per token; n-gram (Engram) embedding; text + image',
+      // Model card: "220B total parameters (including 64B Engram parameters) with just 12B active parameters per token".
+      // Card table: 155.5B excluding Engram, ViT and DFly2; Engram 63.5B; activated per token: text 11.3B + vision 0.43B.
+      // HF API safetensors metadata: 220,251,201,958.
+      memParamsB: 220,
+      totalText: '220B total including 64B Engram (n-gram embedding) parameters (model card); 220.3B tensor elements (Hugging Face safetensors metadata)',
+      activeParamsB: 12,
+      activeText: '12B per token (model card; the spec table lists text 11.3B + vision 0.43B)',
+      // Card table: "Context Length | 1M (1,048,576 tokens)".
+      maxContextTokens: 1048576,
+      contextText: '1M (1,048,576 tokens) (model card)',
+      // Card: releases "Hy4 flash", "Hy4 flash-FP8" and "Hy4 flash-base"; the main repo is BF16 (safetensors metadata).
+      releasedFormat: 'BF16 in tencent/Hy4-flash; an FP8 checkpoint is published as tencent/Hy4-flash-FP8 (model card)',
+      servingBytesPerParam: 1,
+      license: 'Tencent Hy License (custom, derived from Apache 2.0 with extra terms for large model-as-a-service businesses)',
+      sources: [
+        { label: 'Hugging Face model card', url: 'https://huggingface.co/tencent/Hy4-flash' },
+        { label: 'HF API (safetensors parameter count)', url: 'https://huggingface.co/api/models/tencent/Hy4-flash' }
+      ],
+      unverified: []
+    },
+    kimi_k31_pro: {
+      key: 'kimi_k31_pro',
+      name: 'Kimi K3.1 Pro',
+      hfRepo: 'moonshotai/Kimi-K3.1-Pro',
+      archText: 'MoE, 93 layers (69 KDA + 24 gated DSA attention layers); 896 experts, 16 selected per token + 2 shared; text + image',
+      // Model card table: Total Parameters 2.8T; Activated Parameters 104B; Context Length 1048576;
+      // Quantization: MXFP4 weights / MXFP8 activations (quantization-aware training).
+      // HF API safetensors metadata: 2,780,110,363,392.
+      memParamsB: 2780,
+      totalText: '2.8T total (model card); 2,780.1B tensor elements in the released checkpoint (Hugging Face safetensors metadata); 2,780B is used for memory fit',
+      activeParamsB: 104,
+      activeText: '104B per token (model card)',
+      maxContextTokens: 1048576,
+      contextText: '1,048,576 tokens (model card)',
+      releasedFormat: 'MXFP4 weights / MXFP8 activations, quantization-aware trained (model card). 4-bit is the native format, so the 4-bit row is the primary one; the FP8 row is hypothetical.',
+      servingBytesPerParam: 0.5,
+      license: 'Kimi K3.1 Pro License (custom; a separate agreement is required for model-as-a-service businesses above 20M USD revenue per 12 months)',
+      sources: [
+        { label: 'Hugging Face model card', url: 'https://huggingface.co/moonshotai/Kimi-K3.1-Pro' },
+        { label: 'License', url: 'https://huggingface.co/moonshotai/Kimi-K3.1-Pro/blob/main/LICENSE' },
+        { label: 'HF API (safetensors parameter count)', url: 'https://huggingface.co/api/models/moonshotai/Kimi-K3.1-Pro' }
+      ],
+      unverified: []
+    }
+  };
+  var OPEN_WEIGHT_MODEL_ORDER = ['deepseek_v41_flash', 'glm_53', 'glm_53_flash', 'hy4_flash', 'kimi_k31_pro'];
+
+  // Cockpit presets for the models above (preset key = model key).
+  // tpmMillions / ctxLen / outLen / utilPct / batchSize / mfuPct / mbuPct are example workload inputs copied
+  // from the existing qwen397b_moe preset; they are not model data and the user can change them.
+  // empiricalTps is null: not measured. sku is null: applyPreset() takes the platform from the
+  // memory-fit aware recommender instead of hard-coding one here.
+  OPEN_WEIGHT_MODEL_ORDER.forEach(function (k) {
+    var m = OPEN_WEIGHT_MODELS[k];
+    WORKLOAD_PRESETS[k] = {
+      modelKey: k,
+      sku: null,
+      arch: 'moe',
+      totalParamsB: m.memParamsB,
+      activeParamsB: m.activeParamsB,
+      precisionBytes: m.servingBytesPerParam,
+      tpmMillions: 7.2,
+      ctxLen: 8192,
+      outLen: 1024,
+      sizingMethod: 'roofline',
+      empiricalTps: null,
+      utilPct: 80,
+      batchSize: 96,
+      mfuPct: 45,
+      mbuPct: 65
+    };
+  });
+
+  // ##  hides the evidence panels when it is absent.                                            ##
+  // #############################################################################################
+
+  // Returns the internal measurement object, or null in a public build where the block above was removed.
+  function getInternalMeasurements() {
+    return (typeof INTERNAL_MEASUREMENTS !== 'undefined' && INTERNAL_MEASUREMENTS) ? INTERNAL_MEASUREMENTS : null;
+  }
+
+  function getInternalItem(id) {
+    var im = getInternalMeasurements();
+    if (!im) return null;
+    for (var i = 0; i < im.items.length; i++) {
+      if (im.items[i].id === id) return im.items[i];
+    }
+    return null;
+  }
+
+  // G4 / H100 ratio range for one row of a measured internal item, e.g. { min: 0.30, max: 0.60 }.
+  function getInternalRatioRange(itemId, rowKey) {
+    var item = getInternalItem(itemId);
+    if (!item || item.status !== 'measured') return null;
+    for (var i = 0; i < item.rows.length; i++) {
+      if (item.rows[i].key === rowKey) {
+        var r = item.rows[i];
+        var ratios = r.g4ReqPerSec.map(function (v, idx) { return v / r.h100ReqPerSec[idx]; });
+        return { min: Math.min.apply(null, ratios), max: Math.max.apply(null, ratios), ratios: ratios };
+      }
+    }
+    return null;
+  }
+
   // Generalized Computer Vision, Geo-Perception & Legacy Fleet Migration Presets (100% Customer-Agnostic)
   var CV_PRESETS = {
     cv_hybrid_geo: {
@@ -811,6 +1012,9 @@
     mfuPct: 50,
     mbuPct: 65,
     customRate: 8.506,
+    memAware: false,        // true while an open-weight model preset is active: replicas may span nodes
+    activeModelKey: null,   // key into OPEN_WEIGHT_MODELS while such a preset is active
+    empiricalLocked: false, // true when the active preset has no measured tok/s (roofline only)
     // Recommender State
     recSubMode: 'business',
     recPriority: 'cost',
@@ -819,6 +1023,7 @@
     recWorkload: 'inference_online',
     recRegion: 'global',
     recRuntime: 'vllm',
+    recModelKey: '',
     // Training State
     trGpu: 'b200',
     trParamsB: 70,
@@ -976,6 +1181,15 @@
       }
     }
 
+    // v1.5.0: when cfg.memAware is set (open-weight model presets), a replica that does not fit in one
+    // 8-GPU node spans whole nodes instead of being silently capped at TP=8.
+    var memFit = computeMemoryFit(cfg.totalParamsB, cfg.precisionBytes, hw);
+    var memNodesPerReplica = 1;
+    if (cfg.memAware && memFit.nodesPerReplica > 1) {
+      memNodesPerReplica = memFit.nodesPerReplica;
+      minTp = memNodesPerReplica * hw.devicesPerNode;
+    }
+
     var replicaHbmTotal = minTp * hw.memPerDeviceGB;
     var reserveGB = replicaHbmTotal * 0.12;
     var freeKvGB = Math.max(4.0, replicaHbmTotal - weightGB - reserveGB);
@@ -1006,6 +1220,10 @@
     var effTpsPerDevice = rawTpsPerDevice * (cfg.utilPct / 100.0);
     var rawDevices = cfg.targetTokSec / Math.max(1, effTpsPerDevice);
     var nodesNeeded = Math.max(1, Math.ceil(rawDevices / hw.devicesPerNode));
+    if (memNodesPerReplica > 1) {
+      // whole replicas only
+      nodesNeeded = Math.ceil(nodesNeeded / memNodesPerReplica) * memNodesPerReplica;
+    }
     var alignedDevices = nodesNeeded * hw.devicesPerNode;
 
     // Prefill / Decode Node Split
@@ -1041,8 +1259,328 @@
       hourlyRate: hourlyRate,
       monthlyCost: monthlyCost,
       monthlyTokens: monthlyTokens,
-      costPer1M: costPer1M
+      costPer1M: costPer1M,
+      memFit: memFit,
+      memNodesPerReplica: memNodesPerReplica
     };
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Memory fit (v1.5.0)
+  // Uses the same headroom rule the sizing engine above has always used to pick the tensor-parallel
+  // degree: only 85% of device memory is counted as usable for weights (the remaining 15% is the
+  // reserve for KV cache, activations and the runtime), plus a fixed 10 GB.
+  //   GPUs needed       = ceil((weights + 10 GB) / (0.85 x memory per GPU))
+  //   nodes per replica = ceil(GPUs needed / GPUs per node)
+  // More than one node per replica means tensor parallelism has to cross the node boundary.
+  // ---------------------------------------------------------------------------------------------
+  var MEMFIT_USABLE_FRACTION = 0.85;
+  var MEMFIT_FIXED_OVERHEAD_GB = 10;
+  var MEMFIT_NODE_KEYS = ['g4', 'h100', 'h200', 'b200'];
+  var MEMFIT_PRECISIONS = [
+    { key: 'fp8', label: 'FP8', bytes: 1 },
+    { key: 'q4', label: '4-bit', bytes: 0.5 }
+  ];
+
+  function computeMemoryFit(totalParamsB, bytesPerParam, hw) {
+    var weightGB = totalParamsB * bytesPerParam;
+    var usablePerDevGB = hw.memPerDeviceGB * MEMFIT_USABLE_FRACTION;
+    var needGB = weightGB + MEMFIT_FIXED_OVERHEAD_GB;
+    var minGpus = Math.max(1, Math.ceil(needGB / usablePerDevGB - 1e-9));
+    var nodesPerReplica = Math.max(1, Math.ceil(minGpus / hw.devicesPerNode));
+    return {
+      weightGB: weightGB,
+      needGB: needGB,
+      usablePerDevGB: usablePerDevGB,
+      usablePerNodeGB: usablePerDevGB * hw.devicesPerNode,
+      minGpus: minGpus,
+      fitsOneGpu: minGpus === 1,
+      fitsOneNode: minGpus <= hw.devicesPerNode,
+      nodesPerReplica: nodesPerReplica,
+      crossNodeTp: nodesPerReplica > 1,
+      freeOnReplicaGB: nodesPerReplica * hw.memPerNodeGB - weightGB
+    };
+  }
+
+  function precisionLabel(bytesPerParam) {
+    if (bytesPerParam === 0.5) return '4-bit';
+    if (bytesPerParam === 1) return 'FP8';
+    return 'BF16';
+  }
+
+  function bareMachineType(hw) {
+    return String(hw.machineType).split(' (')[0];
+  }
+
+  // One sentence describing how a model fits one platform, computed from computeMemoryFit().
+  function describeModelFit(model, hw, fit) {
+    var primaryIsQ4 = model.servingBytesPerParam === 0.5;
+    var p = fit.primary;
+    var other = primaryIsQ4 ? fit.fp8 : fit.q4;
+    var pLabel = primaryIsQ4 ? '4-bit' : 'FP8';
+    var oLabel = primaryIsQ4 ? 'FP8' : '4-bit';
+    var machine = bareMachineType(hw);
+    var text = 'Memory fit — ' + model.name + ' at ' + pLabel + ': ' + fmtInt(p.weightGB) + ' GB of weights plus KV-cache headroom needs ' +
+      p.minGpus + ' GPU' + (p.minGpus > 1 ? 's' : '') + '. ';
+    if (p.fitsOneNode) {
+      text += 'It fits one ' + machine + ' node (' + fmtInt(hw.memPerNodeGB) + ' GB)' +
+        (p.minGpus > 1 ? ', so tensor parallelism stays inside one node. ' : ' on a single GPU. ');
+    } else {
+      text += 'It does not fit one ' + machine + ' node (' + fmtInt(hw.memPerNodeGB) + ' GB, ' + fmtInt(p.usablePerNodeGB) +
+        ' GB usable): ' + p.nodesPerReplica + ' nodes per replica with tensor parallelism across nodes. ';
+    }
+    text += 'At ' + oLabel + ' (' + fmtInt(other.weightGB) + ' GB): ' +
+      (other.fitsOneNode
+        ? (other.minGpus + ' GPU' + (other.minGpus > 1 ? 's' : '') + ', one node.')
+        : (other.nodesPerReplica + ' nodes per replica.'));
+    return text;
+  }
+
+  // Adjusts recommender scores for a specific model and returns the per-platform fit.
+  // Every extra node a replica needs costs 18 points (capped at 54): cross-node tensor parallelism is
+  // the first thing to avoid. The base scores of the "200B+" tier are applied by the caller.
+  function applyModelFitToScores(model, scores, reasons) {
+    var fitByKey = {};
+    ['b200', 'h200', 'h100', 'g4', 'l4'].forEach(function (k) {
+      var hw = HARDWARE_CATALOG[k];
+      var fp8 = computeMemoryFit(model.memParamsB, 1, hw);
+      var q4 = computeMemoryFit(model.memParamsB, 0.5, hw);
+      var fit = { fp8: fp8, q4: q4, primary: model.servingBytesPerParam === 0.5 ? q4 : fp8 };
+      fitByKey[k] = fit;
+      scores[k] -= Math.min(54, 18 * (fit.primary.nodesPerReplica - 1));
+      reasons[k].push(describeModelFit(model, hw, fit));
+    });
+
+    // Evidence for tensor parallelism on G4 (internal builds only; the score itself is the
+    // pre-existing -30 the "200B+" tier already gives G4).
+    var tp8 = getInternalRatioRange('vllm_qwen3_32b_2025', 'tp8');
+    var tp2 = getInternalRatioRange('vllm_qwen3_32b_2025', 'tp2dp4');
+    if (tp8 && tp2 && fitByKey.g4.primary.minGpus > 1) {
+      var item = getInternalItem('vllm_qwen3_32b_2025');
+      reasons.g4.push(
+        'Internal measurement (' + item.date + ', ' + item.setup + '): with tensor parallelism G4 delivered ' +
+        tp8.min.toFixed(2) + '–' + tp8.max.toFixed(2) + '× of H100 at TP=8 and ' +
+        tp2.min.toFixed(2) + '–' + tp2.max.toFixed(2) + '× at TP=2 × DP=4. ' + model.name + ' needs at least ' +
+        fitByKey.g4.primary.minGpus + ' G4 GPUs per replica, so it has to run in that mode. ' +
+        'G4 has no NVLink and no GPUDirect networking. A newer vLLM 0.29.0 benchmark is in progress.'
+      );
+    }
+    return fitByKey;
+  }
+
+  // First reason shown for the winning platform when a specific model is selected. Uses only the
+  // tool's existing catalog values (memory bandwidth, FP8 TFLOPs, reference price).
+  function describeModelWinner(prio, key, model, fitByKey, score) {
+    var hw = HARDWARE_CATALOG[key];
+    var prioText = {
+      cost: 'Lowest Cost',
+      latency: 'Strict Low Latency',
+      throughput: 'Maximum Throughput & HBM',
+      availability: 'Immediate Regional Capacity'
+    }[prio] || 'Lowest Cost';
+    var n = fitByKey[key].primary.nodesPerReplica;
+    return 'Optimization Priority — ' + prioText + ': ' + hw.shortName + ' ranks first for ' + model.name + ' (' + score + ' pts). ' +
+      n + ' node' + (n > 1 ? 's' : '') + ' per replica at ' + precisionLabel(model.servingBytesPerParam) + '; ' +
+      hw.bwTBps.toFixed(2) + ' TB/s memory bandwidth and ' + fmtInt(hw.fp8Tflops) + ' TFLOPs FP8 per GPU; $' +
+      hw.pricing.cud3y.toFixed(2) + '/GPU-hr (3Y CUD reference rate).';
+  }
+
+  function yesNo(flag) {
+    return flag ? 'Yes' : 'No';
+  }
+
+  // Memory-fit table: 4 node types x 2 precisions. Used by the cockpit and by the recommender.
+  function renderMemFitTable(tbody, totalParamsB, highlightKey, primaryBytes) {
+    if (!tbody) return;
+    tbody.replaceChildren();
+    MEMFIT_NODE_KEYS.forEach(function (k) {
+      var hw = HARDWARE_CATALOG[k];
+      MEMFIT_PRECISIONS.forEach(function (pr) {
+        var f = computeMemoryFit(totalParamsB, pr.bytes, hw);
+        var isPrimaryRow = k === highlightKey && pr.bytes === primaryBytes;
+        var tr = createEl('tr', isPrimaryRow ? 'bg-[#e8f0fe]' : '');
+        tr.setAttribute('data-memfit', k + ':' + pr.key);
+        var tdName = createEl('td', 'py-2 px-3 font-sans');
+        tdName.appendChild(createEl('div', 'font-bold text-[#202124]', bareMachineType(hw)));
+        tdName.appendChild(createEl('div', 'text-xs font-mono text-[#5f6368]',
+          '8 × ' + hw.memPerDeviceGB + ' GB = ' + fmtInt(hw.memPerNodeGB) + ' GB'));
+        tr.appendChild(tdName);
+        tr.appendChild(createEl('td', 'py-2 px-2 text-right', pr.label));
+        tr.appendChild(createEl('td', 'py-2 px-2 text-right', fmtInt(f.weightGB) + ' GB'));
+        tr.appendChild(createEl('td', 'py-2 px-2 text-right ' + (f.fitsOneGpu ? 'text-[#137333] font-bold' : 'text-[#5f6368]'), yesNo(f.fitsOneGpu)));
+        tr.appendChild(createEl('td', 'py-2 px-2 text-right ' + (f.fitsOneNode ? 'text-[#137333] font-bold' : 'text-[#c5221f] font-bold'), yesNo(f.fitsOneNode)));
+        tr.appendChild(createEl('td', 'py-2 px-2 text-right', String(f.minGpus)));
+        tr.appendChild(createEl('td', 'py-2 px-2 text-right font-bold text-[#1a73e8]', String(f.nodesPerReplica)));
+        tr.appendChild(createEl('td', 'py-2 px-3 text-right ' + (f.crossNodeTp ? 'text-[#c5221f] font-bold' : 'text-[#137333]'), yesNo(f.crossNodeTp)));
+        tbody.appendChild(tr);
+      });
+    });
+  }
+
+  function buildMemFitTableElement(totalParamsB, highlightKey, primaryBytes, bodyId) {
+    var wrap = createEl('div', 'overflow-x-auto');
+    var table = createEl('table', 'w-full text-[13px] text-left font-mono');
+    var thead = createEl('thead', 'text-xs text-[#5f6368] uppercase bg-[#f8f9fa] border-b border-[#dadce0]');
+    var hr = createEl('tr', '');
+    [['Node type (8 GPUs)', 'py-2 px-3 font-sans'], ['Precision', 'py-2 px-2 text-right'], ['Weights', 'py-2 px-2 text-right'],
+      ['Fits 1 GPU', 'py-2 px-2 text-right'], ['Fits 1 node', 'py-2 px-2 text-right'], ['GPUs needed', 'py-2 px-2 text-right'],
+      ['Nodes / replica', 'py-2 px-2 text-right'], ['Cross-node TP', 'py-2 px-3 text-right']].forEach(function (h) {
+      hr.appendChild(createEl('th', h[1], h[0]));
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    var tbody = createEl('tbody', 'divide-y divide-[#dadce0] text-[#202124]');
+    if (bodyId) tbody.id = bodyId;
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    renderMemFitTable(tbody, totalParamsB, highlightKey, primaryBytes);
+    return wrap;
+  }
+
+  var MEMFIT_RULE_TEXT =
+    'Weights: FP8 = 1 byte per parameter, 4-bit = 0.5 byte per parameter. KV-cache headroom: 15% of GPU memory is kept free ' +
+    '(KV cache, activations, runtime) plus 10 GB, the same rule the sizing engine uses. ' +
+    'GPUs needed = ceil((weights + 10 GB) / (0.85 × GB per GPU)). More than 8 GPUs means tensor parallelism across nodes.';
+
+  // Model fact sheet with source links. Anything not confirmed from a vendor source is flagged "Unverified".
+  function renderModelSpecBox(box, model) {
+    if (!box) return;
+    box.replaceChildren();
+    if (!model) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    var head = createEl('div', 'flex flex-wrap items-center justify-between gap-2');
+    head.appendChild(createEl('div', 'text-sm font-bold text-[#202124]', model.name + ' — open-weight model facts'));
+    head.appendChild(createEl('span', 'text-xs font-mono text-[#5f6368]', model.hfRepo));
+    box.appendChild(head);
+    var grid = createEl('div', 'grid grid-cols-1 sm:grid-cols-2 gap-2 text-[13px]');
+    [
+      ['Total parameters', model.totalText],
+      ['Active parameters per token', model.activeText],
+      ['Maximum context', model.contextText],
+      ['Architecture', model.archText],
+      ['Released weight format', model.releasedFormat],
+      ['License', model.license],
+      ['Measured throughput (tok/s)', 'Not measured on any GPU. Sizing for this model uses the roofline method only. The roofline is an upper bound that leaves out tensor-parallel communication loss, so its tok/s and $/1M figures are optimistic, most of all where a replica spans many GPUs or more than one node.']
+    ].forEach(function (pair) {
+      var d = createEl('div', 'p-2 rounded bg-[#f8f9fa] border border-[#dadce0]');
+      d.appendChild(createEl('div', 'text-[11px] text-[#5f6368] font-sans', pair[0]));
+      d.appendChild(createEl('div', 'text-[#202124] mt-0.5', pair[1]));
+      grid.appendChild(d);
+    });
+    box.appendChild(grid);
+    (model.unverified || []).forEach(function (u) {
+      var warn = createEl('div', 'p-2 rounded bg-[#fef7e0] border border-[#fde293] text-[13px] text-[#b06000]');
+      warn.setAttribute('data-unverified', model.key);
+      warn.appendChild(createEl('strong', '', 'Unverified: '));
+      warn.appendChild(createEl('span', '', u));
+      box.appendChild(warn);
+    });
+    var src = createEl('div', 'flex flex-wrap items-center gap-x-3 gap-y-1 text-xs');
+    src.appendChild(createEl('span', 'text-[#5f6368] font-bold', 'Sources (read 2026-12-07):'));
+    model.sources.forEach(function (s) {
+      var a = createEl('a', 'text-[#1a73e8] hover:underline', s.label + ' ↗');
+      a.href = s.url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      src.appendChild(a);
+    });
+    box.appendChild(src);
+  }
+
+  // Internal benchmark evidence. Renders nothing in a public build (INTERNAL_MEASUREMENTS removed).
+  function renderInternalEvidence(box) {
+    if (!box) return;
+    box.replaceChildren();
+    var im = getInternalMeasurements();
+    if (!im) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    var head = createEl('div', 'flex flex-wrap items-center gap-2');
+    head.appendChild(createEl('span', 'px-2 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider bg-[#fce8e6] text-[#a50e0e] border border-[#f3b8b3]', 'Google internal'));
+    head.appendChild(createEl('span', 'text-sm font-bold text-[#202124]', 'Why tensor parallelism matters here: G4 vs H100 internal measurements'));
+    box.appendChild(head);
+    box.appendChild(createEl('p', 'text-[13px] text-[#3c4043]', im.implication));
+
+    im.items.forEach(function (item) {
+      var card = createEl('div', 'p-3 rounded-lg bg-white border border-[#dadce0] space-y-2');
+      card.setAttribute('data-internal-item', item.id);
+      card.setAttribute('data-internal-status', item.status);
+      var title = createEl('div', 'flex flex-wrap items-center gap-2');
+      if (item.status === 'pending') {
+        title.appendChild(createEl('span', 'px-2 py-0.5 rounded text-[11px] font-bold bg-[#fef7e0] text-[#b06000] border border-[#fde293]', 'Measurement in progress'));
+      } else {
+        title.appendChild(createEl('span', 'px-2 py-0.5 rounded text-[11px] font-bold bg-[#e8f0fe] text-[#174ea6] border border-[#d2e3fc]', im.uiLabel + ' • ' + item.date));
+      }
+      title.appendChild(createEl('span', 'text-[13px] font-bold text-[#202124]', item.title));
+      card.appendChild(title);
+
+      if (item.status === 'pending') {
+        card.appendChild(createEl('p', 'text-[13px] text-[#3c4043]',
+          'This benchmark is running. No results yet, so no number is shown. Results will be added here when the run finishes.'));
+        box.appendChild(card);
+        return;
+      }
+
+      card.appendChild(createEl('div', 'text-xs font-mono text-[#5f6368]', item.setup));
+
+      if (item.rows && item.rows.length > 0) {
+        var wrap = createEl('div', 'overflow-x-auto');
+        var table = createEl('table', 'w-full text-[13px] text-left font-mono');
+        var thead = createEl('thead', 'text-xs text-[#5f6368] bg-[#f8f9fa] border-b border-[#dadce0]');
+        var hr = createEl('tr', '');
+        hr.appendChild(createEl('th', 'py-1.5 px-2 font-sans', 'Configuration (G4 ÷ H100, requests/s)'));
+        item.profiles.forEach(function (p) {
+          hr.appendChild(createEl('th', 'py-1.5 px-2 text-right font-sans', p));
+        });
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        var tbody = createEl('tbody', 'divide-y divide-[#dadce0] text-[#202124]');
+        item.rows.forEach(function (r) {
+          var tr = createEl('tr', '');
+          tr.setAttribute('data-internal-row', item.id + ':' + r.key);
+          tr.appendChild(createEl('td', 'py-1.5 px-2 font-sans', r.label));
+          r.g4ReqPerSec.forEach(function (g, idx) {
+            var ratio = g / r.h100ReqPerSec[idx];
+            var td = createEl('td', 'py-1.5 px-2 text-right ' + (ratio < 0.8 ? 'text-[#c5221f] font-bold' : ''), ratio.toFixed(2) + '×');
+            td.title = 'G4 ' + g + ' req/s ÷ H100 ' + r.h100ReqPerSec[idx] + ' req/s';
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        card.appendChild(wrap);
+      }
+
+      if (item.facts && item.facts.length > 0) {
+        var ul = createEl('ul', 'list-disc pl-5 text-[13px] text-[#202124] space-y-0.5');
+        item.facts.forEach(function (f) {
+          ul.appendChild(createEl('li', '', f));
+        });
+        card.appendChild(ul);
+      }
+
+      if (item.caveats && item.caveats.length > 0) {
+        var cav = createEl('details', 'text-xs text-[#5f6368]');
+        cav.open = true;
+        cav.appendChild(createEl('summary', 'cursor-pointer font-bold', 'Caveats'));
+        var cul = createEl('ul', 'list-disc pl-5 mt-1 space-y-0.5');
+        item.caveats.forEach(function (c) {
+          cul.appendChild(createEl('li', '', c));
+        });
+        cav.appendChild(cul);
+        card.appendChild(cav);
+      }
+      if (item.source) {
+        card.appendChild(createEl('div', 'text-[11px] text-[#5f6368]', 'Source: ' + item.source));
+      }
+      box.appendChild(card);
+    });
   }
 
   function alignCvDevices(skuKey, rawDevs) {
@@ -1419,13 +1957,21 @@
   }
 
   // Multi-Factor Scoring & Decision Engine for View 2: GPU Recommender
-  function evaluateGpuRecommendation() {
-    var prio = state.recPriority || 'cost';
-    var scale = state.recModelScale || '32b-120b';
-    var longCtx = !!state.recLongCtx;
-    var wk = state.recWorkload || 'inference_online';
-    var reg = state.recRegion || 'global';
-    var rt = state.recRuntime || 'vllm';
+  function evaluateGpuRecommendation(opts) {
+    var o = opts || state;
+    var prio = o.recPriority || 'cost';
+    var scale = o.recModelScale || '32b-120b';
+    var longCtx = !!o.recLongCtx;
+    var wk = o.recWorkload || 'inference_online';
+    var reg = o.recRegion || 'global';
+    var rt = o.recRuntime || 'vllm';
+    // v1.5.0: optional specific open-weight model. It always uses the 200B+ tier, replaces that tier's
+    // generic reason texts with memory-fit math for the model, and penalises every extra node a replica needs.
+    var recModel = (o.recModelKey && OPEN_WEIGHT_MODELS[o.recModelKey]) || null;
+    var modelFit = null;
+    if (recModel) {
+      scale = '>200b';
+    }
 
     var scores = { b200: 50, h200: 50, h100: 50, g4: 50, l4: 35 };
     var reasons = { b200: [], h200: [], h100: [], g4: [], l4: [] };
@@ -1467,9 +2013,13 @@
       scores.h100 += 12;
       scores.g4 -= 30;
       scores.l4 -= 60;
-      reasons.b200.push('Single-Node Frontier MoE Fit (1,440 GB HBM3e): Holds 397B–671B FP8 weights plus large KV cache inside a single 8-GPU NVLink 5 domain (1,800 GB/s).');
-      reasons.h200.push('Cost-Efficient Frontier HBM3e Pool (1,128 GB/Node): Fits 397B–671B FP8 weights across 1–2 nodes over 3.2 Tbps RoCEv2 at 32% lower hourly node cost than B200.');
-      reasons.h100.push('Multi-Node GPUDirect-TCPXO Scaling: Pairs 2x a3-megagpu-8g nodes (1,280 GB HBM3) when immediate regional deployment is required.');
+      if (recModel) {
+        modelFit = applyModelFitToScores(recModel, scores, reasons);
+      } else {
+        reasons.b200.push('Single-Node Frontier MoE Fit (1,440 GB HBM3e): Holds 397B–671B FP8 weights plus large KV cache inside a single 8-GPU NVLink 5 domain (1,800 GB/s).');
+        reasons.h200.push('Cost-Efficient Frontier HBM3e Pool (1,128 GB/Node): Fits 397B–671B FP8 weights across 1–2 nodes over 3.2 Tbps RoCEv2 at 32% lower hourly node cost than B200.');
+        reasons.h100.push('Multi-Node GPUDirect-TCPXO Scaling: Pairs 2x a3-megagpu-8g nodes (1,280 GB HBM3) when immediate regional deployment is required.');
+      }
     }
 
     // 2. Optimization Priority (Primary differentiator — guarantees distinct winner per priority)
@@ -1510,7 +2060,7 @@
         // >200b + cost
         scores.h200 += 32;
         scores.b200 += 18;
-        reasons.h200.unshift('Optimization Priority — Frontier Model TCO Winner ($5.77/GPU-hr): 1,128 GB HBM3e per node serves 200B–671B models at 32% lower per-node cost than B200.');
+        if (!recModel) reasons.h200.unshift('Optimization Priority — Frontier Model TCO Winner ($5.77/GPU-hr): 1,128 GB HBM3e per node serves 200B–671B models at 32% lower per-node cost than B200.');
       }
     } else if (prio === 'latency') {
       if (scale === '<14b') {
@@ -1540,7 +2090,7 @@
         scores.b200 += 35;
         scores.h200 += 20;
         scores.g4 -= 12;
-        reasons.b200.unshift('Optimization Priority — Strict Low-Latency Winner (8.0 TB/s HBM3e): Decode TPOT is memory-bandwidth bound; B200 delivers 2.4x faster token generation than H100 and 2.3x faster prefill TTFT (4,500 TF FP8).');
+        if (!recModel) reasons.b200.unshift('Optimization Priority — Strict Low-Latency Winner (8.0 TB/s HBM3e): Decode TPOT is memory-bandwidth bound; B200 delivers 2.4x faster token generation than H100 and 2.3x faster prefill TTFT (4,500 TF FP8).');
       }
     } else if (prio === 'throughput') {
       if (scale === '<14b') {
@@ -1566,7 +2116,7 @@
         // >200b + throughput
         scores.b200 += 35;
         scores.h200 += 22;
-        reasons.b200.unshift('Optimization Priority — Frontier Throughput Flagship: 36 PFLOPs FP8 and 1,440 GB HBM3e per node deliver 2.3x prefill and 1.7x decode throughput over H200.');
+        if (!recModel) reasons.b200.unshift('Optimization Priority — Frontier Throughput Flagship: 36 PFLOPs FP8 and 1,440 GB HBM3e per node deliver 2.3x prefill and 1.7x decode throughput over H200.');
       }
     } else if (prio === 'availability') {
       if (scale === '<14b') {
@@ -1589,7 +2139,7 @@
         scores.h100 += 36;
         scores.h200 += 24;
         scores.b200 += 14;
-        reasons.h100.unshift('Optimization Priority — Immediate Multi-Node Availability: 2x a3-megagpu-8g nodes (1,280 GB HBM3 over 1.6 Tbps GPUDirect-TCPXO) allow immediate >200B deployment without waiting for A4/A3-Ultra reservations.');
+        if (!recModel) reasons.h100.unshift('Optimization Priority — Immediate Multi-Node Availability: 2x a3-megagpu-8g nodes (1,280 GB HBM3 over 1.6 Tbps GPUDirect-TCPXO) allow immediate >200B deployment without waiting for A4/A3-Ultra reservations.');
       }
     }
 
@@ -1682,9 +2232,15 @@
       return scores[b] - scores[a];
     });
 
+    if (recModel && modelFit) {
+      reasons[candidates[0]].unshift(describeModelWinner(prio, candidates[0], recModel, modelFit, scores[candidates[0]]));
+    }
+
     return {
       primaryKey: candidates[0],
       altKey: candidates[1],
+      recModel: recModel,
+      modelFit: modelFit,
       ranked: candidates.map(function (k) {
         return { key: k, score: scores[k], hw: HARDWARE_CATALOG[k] };
       }),
@@ -1738,6 +2294,24 @@
       '32b-120b': { label: '70B Dense FP8', arch: 'dense', totalParamsB: 70, activeParamsB: 70, tpmMillions: 6.0, trTokensT: 2.0, trNodes: 32 },
       '>200b': { label: '397B MoE (17B active) FP8', arch: 'moe', totalParamsB: 397, activeParamsB: 17, tpmMillions: 7.2, trTokensT: 5.0, trNodes: 64 }
     }[state.recModelScale] || { label: '70B Dense FP8', arch: 'dense', totalParamsB: 70, activeParamsB: 70, tpmMillions: 6.0, trTokensT: 2.0, trNodes: 32 };
+
+    // v1.5.0: a specific open-weight model replaces the generic 397B reference profile. The workload inputs
+    // (tok/min, training tokens, nodes) stay those of the 200B+ tier.
+    var recModel = recResult.recModel || null;
+    if (recModel) {
+      scaleProfile = {
+        label: recModel.name + ' (' + fmtInt(recModel.memParamsB) + 'B, ' + recModel.activeParamsB + 'B active) ' + precisionLabel(recModel.servingBytesPerParam),
+        arch: 'moe',
+        totalParamsB: recModel.memParamsB,
+        activeParamsB: recModel.activeParamsB,
+        tpmMillions: scaleProfile.tpmMillions,
+        trTokensT: scaleProfile.trTokensT,
+        trNodes: scaleProfile.trNodes,
+        precisionBytes: recModel.servingBytesPerParam,
+        memAware: true,
+        modelKey: recModel.key
+      };
+    }
 
     var prioLabels = {
       cost: 'Lowest Cost ($/1M tok)',
@@ -1836,7 +2410,8 @@
         arch: scaleProfile.arch,
         totalParamsB: scaleProfile.totalParamsB,
         activeParamsB: scaleProfile.activeParamsB,
-        precisionBytes: 1,
+        precisionBytes: scaleProfile.precisionBytes || 1,
+        memAware: !!scaleProfile.memAware,
         tpmMillions: scaleProfile.tpmMillions,
         targetTokSec: Math.round((scaleProfile.tpmMillions * 1e6) / 60.0),
         ctxLen: state.recLongCtx ? 32768 : 2048,
@@ -1906,6 +2481,9 @@
         sbBox.appendChild(row);
       });
     }
+
+    // Model-specific memory fit and evidence (hidden unless a model is selected)
+    renderRecModelPanel(recResult, primaryKey);
 
     // Populate Specs Grid
     var specsBox = document.getElementById('recPrimarySpecs');
@@ -2084,7 +2662,8 @@
     document.getElementById('infActiveParamsDisplay').textContent = state.activeParamsB + ' Billion';
     document.getElementById('infSlaSummaryBadge').textContent =
       Number(state.peakQps.toFixed(1)) + ' QPS • ' + fmtInt(state.targetTokSec) + ' tok/s (' + state.tpmMillions.toFixed(1) + 'M/min)';
-    document.getElementById('lblEmpiricalTps').textContent = fmtInt(state.empiricalTps) + ' tok/s/GPU';
+    document.getElementById('lblEmpiricalTps').textContent =
+      state.empiricalLocked ? 'not measured' : fmtInt(state.empiricalTps) + ' tok/s/GPU';
     document.getElementById('lblUtilPct').textContent = state.utilPct + '%';
     document.getElementById('lblBatchSize').textContent = 'B = ' + state.batchSize;
     document.getElementById('infPrefillMfuDisplay').textContent = state.mfuPct + '%';
@@ -2125,7 +2704,7 @@
 
     document.getElementById('infArchFlopsPerTok').textContent = (2 * state.activeParamsB) + ' GFLOPs/tok';
     document.getElementById('infArchPeakFlops').textContent =
-      fmtInt(state.precisionBytes === 1 ? primaryHw.fp8Tflops : primaryHw.bf16Tflops) + ' TFLOPs/GPU';
+      fmtInt(state.precisionBytes <= 1 ? primaryHw.fp8Tflops : primaryHw.bf16Tflops) + ' TFLOPs/GPU';
     document.getElementById('infArchPrefillPool').textContent =
       (res.prefillNodes * 8) + ' GPUs (' + res.prefillNodes + ' Nodes)';
 
@@ -2166,7 +2745,8 @@
       tdPlat.appendChild(subRow);
       tr.appendChild(tdPlat);
 
-      tr.appendChild(createEl('td', 'py-2.5 px-2 text-right', 'TP=' + r.minTp));
+      tr.appendChild(createEl('td', 'py-2.5 px-2 text-right',
+        'TP=' + r.minTp + (r.memNodesPerReplica > 1 ? ' (' + r.memNodesPerReplica + ' nodes/replica)' : '')));
       tr.appendChild(createEl('td', 'py-2.5 px-2 text-right', fmtInt(r.effTpsPerDevice) + ' (' + fmtInt(r.rawTpsPerDevice) + ')'));
       tr.appendChild(createEl('td', 'py-2.5 px-2 text-right font-bold text-[#1a73e8]', fmtInt(r.alignedDevices) + ' (' + r.nodesNeeded + 'n)'));
       tr.appendChild(createEl('td', 'py-2.5 px-2 text-right', hw.memPerDeviceGB + 'G (' + fmtInt(hw.memPerNodeGB) + 'G)'));
@@ -2175,6 +2755,9 @@
       compBody.appendChild(tr);
     });
 
+    // Memory fit, model facts and internal evidence (v1.5.0)
+    renderCockpitModelPanels();
+
     // Update Executive Pitch Deck Modal values
     document.getElementById('deckSlide1Title').textContent =
       primaryHw.name + ' — ' + state.totalParamsB + 'B ' + (state.arch === 'moe' ? 'MoE' : 'Dense') + ' Sizing';
@@ -2182,6 +2765,89 @@
       fmtInt(res.alignedDevices) + ' GPUs (' + res.nodesNeeded + ' Nodes)';
     document.getElementById('deckSlide1Cost').textContent = fmtMoneyK(res.monthlyCost) + ' / mo';
     document.getElementById('deckSlide1Unit').textContent = '$' + res.costPer1M.toFixed(2) + ' / 1M tok';
+  }
+
+  // Recommender panel shown when a specific open-weight model is selected (v1.5.0).
+  function renderRecModelPanel(recResult, primaryKey) {
+    var box = document.getElementById('recModelFitBox');
+    var hint = document.getElementById('recModelHint');
+    var model = recResult.recModel || null;
+    if (hint) {
+      hint.textContent = model
+        ? (model.name + ': ' + fmtInt(model.memParamsB) + 'B parameters, ' + model.activeParamsB + 'B active per token, primary precision ' +
+           precisionLabel(model.servingBytesPerParam) + '. Scale is set to 200B+.')
+        : 'Optional. Picking a model sets the scale to 200B+ and ranks GPUs with that model\'s memory fit.';
+    }
+    if (!box) return;
+    box.replaceChildren();
+    if (!model || !recResult.modelFit) {
+      box.classList.add('hidden');
+      return;
+    }
+    box.classList.remove('hidden');
+    var hw = HARDWARE_CATALOG[primaryKey];
+    var fit = recResult.modelFit[primaryKey].primary;
+    var headline = createEl('div', 'text-sm font-bold text-[#202124]',
+      'Recommended for ' + model.name + ': ' + bareMachineType(hw) + ' — ' + fit.nodesPerReplica + ' node' +
+      (fit.nodesPerReplica > 1 ? 's' : '') + ' per replica (' + fit.minGpus + ' GPUs needed at ' +
+      precisionLabel(model.servingBytesPerParam) + (fit.crossNodeTp ? ', tensor parallelism across nodes' : ', tensor parallelism inside one node') + ')');
+    headline.id = 'recModelHeadline';
+    box.appendChild(headline);
+    box.appendChild(createEl('p', 'text-[13px] text-[#3c4043]',
+      'No throughput has been measured for this model on any GPU. The pool size and $/1M tokens above are roofline estimates: ' +
+      'an upper bound that does not include the cost of tensor-parallel communication.'));
+    // Why each platform ranks where it does: the memory-fit sentence (and, for G4, the internal
+    // tensor-parallel measurement) for every 8-GPU node type, best first.
+    var whyList = createEl('ul', 'space-y-1.5 text-[13px] text-[#3c4043]');
+    whyList.id = 'recModelWhyList';
+    recResult.ranked.forEach(function (item) {
+      if (MEMFIT_NODE_KEYS.indexOf(item.key) < 0) return;
+      (recResult.reasons[item.key] || []).forEach(function (text) {
+        if (text.indexOf('Memory fit') !== 0 && text.indexOf('Internal measurement') !== 0) return;
+        var li = createEl('li', 'p-2 rounded bg-white border border-[#dadce0]');
+        li.setAttribute('data-why', item.key);
+        li.appendChild(createEl('strong', 'text-[#202124]', item.hw.shortName + ' (' + item.score + ' pts): '));
+        li.appendChild(createEl('span', '', text));
+        whyList.appendChild(li);
+      });
+    });
+    box.appendChild(whyList);
+    var specBox = createEl('div', 'space-y-2.5');
+    specBox.id = 'recModelSpecBox';
+    box.appendChild(specBox);
+    renderModelSpecBox(specBox, model);
+    box.appendChild(buildMemFitTableElement(model.memParamsB, primaryKey, model.servingBytesPerParam, 'recMemFitTableBody'));
+    box.appendChild(createEl('p', 'text-xs text-[#5f6368]', MEMFIT_RULE_TEXT));
+    var ev = createEl('div', 'space-y-3');
+    ev.id = 'recInternalEvidenceBox';
+    box.appendChild(ev);
+    renderInternalEvidence(ev);
+  }
+
+  // Cockpit panels: memory fit for the current parameter count, plus model facts and internal
+  // evidence when one of the open-weight model presets is active (v1.5.0).
+  function renderCockpitModelPanels() {
+    var model = state.activeModelKey ? OPEN_WEIGHT_MODELS[state.activeModelKey] : null;
+    if (model && state.totalParamsB !== model.memParamsB) {
+      model = null; // the user changed the parameter count: no longer this model
+    }
+    var sub = document.getElementById('infMemFitSubtitle');
+    if (sub) {
+      sub.textContent = (model ? model.name + ' • ' : '') + fmtInt(state.totalParamsB) + 'B parameters';
+    }
+    renderMemFitTable(document.getElementById('infMemFitTableBody'), state.totalParamsB, state.sku, state.precisionBytes);
+    var rule = document.getElementById('infMemFitRule');
+    if (rule) rule.textContent = MEMFIT_RULE_TEXT;
+    renderModelSpecBox(document.getElementById('infModelSpecBox'), model);
+    var ev = document.getElementById('infInternalEvidenceBox');
+    if (ev) {
+      if (model) {
+        renderInternalEvidence(ev);
+      } else {
+        ev.replaceChildren();
+        ev.classList.add('hidden');
+      }
+    }
   }
 
   // Render Training Cockpit
@@ -2576,11 +3242,27 @@
     renderVisionCockpit();
   }
 
-  function applyPreset(presetKey) {
+  function applyPreset(presetKey, skuOverride) {
     var p = WORKLOAD_PRESETS[presetKey];
     if (!p) return;
+    var presetSku = skuOverride || p.sku;
+    if (!presetSku && p.modelKey) {
+      // Open-weight model presets take their default platform from the memory-fit aware recommender.
+      presetSku = evaluateGpuRecommendation({
+        recPriority: 'cost',
+        recModelScale: '>200b',
+        recLongCtx: false,
+        recWorkload: 'inference_online',
+        recRegion: 'global',
+        recRuntime: 'vllm',
+        recModelKey: p.modelKey
+      }).primaryKey;
+    }
     state.activePreset = presetKey;
-    state.sku = p.sku;
+    state.activeModelKey = p.modelKey || null;
+    state.memAware = !!p.modelKey;
+    state.empiricalLocked = p.empiricalTps === null; // no measured tok/s: roofline only
+    state.sku = presetSku;
     state.arch = p.arch;
     state.totalParamsB = p.totalParamsB;
     state.activeParamsB = p.activeParamsB;
@@ -2592,12 +3274,14 @@
     state.trafficDriver = 'tpm';
     syncQpsFromTargetTokSec();
     state.sizingMethod = p.sizingMethod;
-    state.empiricalTps = p.empiricalTps;
+    if (p.empiricalTps !== null) {
+      state.empiricalTps = p.empiricalTps;
+    }
     state.utilPct = p.utilPct;
     state.batchSize = p.batchSize;
     state.mfuPct = p.mfuPct;
     state.mbuPct = p.mbuPct;
-    state.customRate = HARDWARE_CATALOG[p.sku].pricing[state.pricingBasis] || HARDWARE_CATALOG[p.sku].pricing.cud3y;
+    state.customRate = HARDWARE_CATALOG[presetSku].pricing[state.pricingBasis] || HARDWARE_CATALOG[presetSku].pricing.cud3y;
 
     syncControlsFromState();
     renderOverview();
@@ -2664,6 +3348,16 @@
       btnBf16.className = 'py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-[#e8f0fe] text-[#202124] border border-[#1a73e8] shadow-xs';
       btnFp8.className = 'py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-white text-[#5f6368] border border-[#dadce0] hover:text-[#202124] hover:border-[#1a73e8]';
     }
+    // 4-bit precision (0.5 byte/param), v1.5.0
+    var btn4bit = document.getElementById('btnInfPrec4bit');
+    if (btn4bit) {
+      if (state.precisionBytes === 0.5) {
+        btn4bit.className = 'py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-[#e8f0fe] text-[#202124] border border-[#1a73e8] shadow-xs';
+        btnBf16.className = 'py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-white text-[#5f6368] border border-[#dadce0] hover:text-[#202124] hover:border-[#1a73e8]';
+      } else {
+        btn4bit.className = 'py-2 rounded-lg text-sm font-bold transition flex flex-col items-center justify-center bg-white text-[#5f6368] border border-[#dadce0] hover:text-[#202124] hover:border-[#1a73e8]';
+      }
+    }
 
     // Sizing Method toggle
     var btnEmp = document.getElementById('btnMethodEmpirical');
@@ -2680,6 +3374,13 @@
       btnEmp.className = 'py-2 px-2.5 rounded-lg text-xs font-bold transition bg-white text-[#5f6368] border border-[#dadce0] hover:text-[#202124] hover:border-[#1a73e8]';
       empBox.classList.add('hidden');
       roofBox.classList.remove('hidden');
+    }
+    // Empirical mode is disabled for presets that have no measured tok/s value (v1.5.0).
+    btnEmp.disabled = !!state.empiricalLocked;
+    btnEmp.textContent = state.empiricalLocked ? 'Empirical Benchmark: not measured' : 'Empirical Benchmark (tok/s/GPU)';
+    btnEmp.title = state.empiricalLocked ? 'No throughput has been measured for this model. Roofline sizing only.' : '';
+    if (state.empiricalLocked) {
+      btnEmp.className += ' opacity-50 cursor-not-allowed';
     }
 
     // Preset pill highlights
@@ -3026,6 +3727,28 @@
 
       var recRegSel = document.getElementById('recSelectRegion');
       if (recRegSel) recRegSel.value = state.recRegion;
+      var recModelSel = document.getElementById('recSelectModel');
+      if (recModelSel) recModelSel.value = state.recModelKey || '';
+    }
+
+    // Specific open-weight model selector (v1.5.0)
+    var recModelSelect = document.getElementById('recSelectModel');
+    if (recModelSelect) {
+      OPEN_WEIGHT_MODEL_ORDER.forEach(function (k) {
+        var m = OPEN_WEIGHT_MODELS[k];
+        var opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = m.name + ' (' + fmtInt(m.memParamsB) + 'B, ' + m.activeParamsB + 'B active)';
+        recModelSelect.appendChild(opt);
+      });
+      recModelSelect.addEventListener('change', function (e) {
+        state.recModelKey = e.target.value || '';
+        if (state.recModelKey) {
+          state.recModelScale = '>200b';
+        }
+        syncRecommenderUI();
+        renderRecommender();
+      });
     }
 
     document.getElementById('btnResetRecommender').addEventListener('click', function () {
@@ -3035,6 +3758,7 @@
       state.recWorkload = 'inference_online';
       state.recRegion = 'global';
       state.recRuntime = 'vllm';
+      state.recModelKey = '';
       syncRecommenderUI();
       renderRecommender();
     });
@@ -3050,6 +3774,7 @@
     document.querySelectorAll('.rec-scale-btn').forEach(function (btn) {
       btn.addEventListener('click', function () {
         state.recModelScale = btn.getAttribute('data-rec-scale');
+        state.recModelKey = ''; // choosing a scale tier clears the specific model
         syncRecommenderUI();
         renderRecommender();
       });
@@ -3112,6 +3837,16 @@
           switchPersonaView('cockpit');
           switchCockpitDomain('training');
         } else {
+          if (prof.modelKey && WORKLOAD_PRESETS[prof.modelKey]) {
+            // A specific open-weight model: load its preset on the recommended platform.
+            applyPreset(prof.modelKey, targetKey);
+            switchPersonaView('cockpit');
+            switchCockpitDomain('inference');
+            return;
+          }
+          state.activeModelKey = null;
+          state.memAware = false;
+          state.empiricalLocked = false;
           state.sku = targetKey;
           state.arch = prof.arch;
           state.totalParamsB = prof.totalParamsB;
@@ -3211,6 +3946,15 @@
       renderCockpit();
     });
 
+    var btnPrec4bit = document.getElementById('btnInfPrec4bit');
+    if (btnPrec4bit) {
+      btnPrec4bit.addEventListener('click', function () {
+        state.precisionBytes = 0.5;
+        syncControlsFromState();
+        renderCockpit();
+      });
+    }
+
     // Bi-Directional Peak QPS <-> Tokens/Min <-> Aggregate Tok/s Listeners
     var qpsInputEl = document.getElementById('inpPeakQps');
     if (qpsInputEl) {
@@ -3297,6 +4041,7 @@
     });
 
     document.getElementById('btnMethodEmpirical').addEventListener('click', function () {
+      if (state.empiricalLocked) return; // not measured for this model
       state.sizingMethod = 'empirical';
       syncControlsFromState();
       renderOverview();
